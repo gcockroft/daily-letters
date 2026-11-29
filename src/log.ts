@@ -1,9 +1,11 @@
 // Pure functions — no Obsidian imports. Testable in isolation.
 
-export function countWords(text: string): number {
-	const trimmed = text.trim();
-	if (!trimmed) return 0;
-	return trimmed.split(/\s+/).length;
+/** The settings that decide what the log table looks like. */
+export interface LogFormat {
+	headerFormat: string;
+	rowFormat: string;
+	successToken: string;
+	failedToken: string;
 }
 
 export function countCols(format: string): number {
@@ -16,6 +18,13 @@ export function makeSeparator(headerFormat: string): string {
 
 export function columnsMatch(headerFormat: string, rowFormat: string): boolean {
 	return countCols(headerFormat) === countCols(rowFormat);
+}
+
+/** Why this header/row format pair can't be used, or '' if it can. */
+export function formatError(headerFormat: string, rowFormat: string): string {
+	if (!columnsMatch(headerFormat, rowFormat)) return 'Header and row format must have the same number of | columns.';
+	if (!rowFormat.includes('{date}')) return 'Row format must include {date} so today\'s row can be found.';
+	return '';
 }
 
 function splitPatterns(patterns: string): string[] {
@@ -47,20 +56,19 @@ export function formatNotes(paths: string[]): string {
 		.join(', ');
 }
 
-export function buildRow(
-	rowFormat: string,
-	date: string,
-	wordsToday: number,
-	goal: number,
-	successToken: string,
-	failedToken: string,
-	notes: string = '',
-): string {
-	const status = wordsToday >= goal ? successToken : failedToken;
+export interface RowValues {
+	date: string;
+	words: number;
+	goal: number;
+	notes?: string;     // rendered {files} cell, e.g. from formatNotes
+}
+
+export function buildRow(format: Omit<LogFormat, 'headerFormat'>, { date, words, goal, notes = '' }: RowValues): string {
+	const status = words >= goal ? format.successToken : format.failedToken;
 	// Function replacers insert values literally — no `$&`-style patterns
-	return rowFormat
+	return format.rowFormat
 		.replaceAll('{date}', () => date)
-		.replaceAll('{words}', () => String(wordsToday))
+		.replaceAll('{words}', () => String(words))
 		.replaceAll('{goal}', () => String(goal))
 		.replaceAll('{status}', () => status)
 		.replaceAll('{files}', () => notes);
@@ -127,14 +135,10 @@ function linksIn(line: string, rowFormat: string): string[] {
 
 const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
 
-export interface UpsertOptions {
-	headerFormat: string;
-	rowFormat: string;
+export interface LogEntry {
 	date: string;
 	added: number;      // words to add to the day's row
 	goal: number;
-	successToken: string;
-	failedToken: string;
 	files?: string[];   // paths to add to the row's {files}
 }
 
@@ -151,8 +155,9 @@ export interface UpsertOptions {
  * An existing row keeps its goal, so with several devices the first goal
  * logged for a day wins. Its files gain any new paths.
  */
-export function upsertRow(content: string, opts: UpsertOptions): string {
-	const { headerFormat, rowFormat, date, added, goal, successToken, failedToken, files = [] } = opts;
+export function upsertRow(content: string, format: LogFormat, entry: LogEntry): string {
+	const { headerFormat, rowFormat } = format;
+	const { date, added, goal, files = [] } = entry;
 	const lines = content.split('\n');
 	const headerCells = splitCells(headerFormat);
 	const headerOf = (t: Table) => splitCells(lines[t.header] ?? '');
@@ -163,7 +168,7 @@ export function upsertRow(content: string, opts: UpsertOptions): string {
 	const dateCol = splitCells(rowFormat).findIndex((c) => c.includes('{date}'));
 	const dateOf = (line: string) => (dateCol === -1 ? undefined : splitCells(line)[dateCol]);
 	const render = (d: string, words: number, g: number, links: string[]) =>
-		buildRow(rowFormat, d, words, g, successToken, failedToken, links.join(', '));
+		buildRow(format, { date: d, words, goal: g, notes: links.join(', ') });
 	// `later`'s words are added to `earlier`; `earlier`'s goal wins
 	const combine = (earlier: string, later: string) => render(
 		dateOf(earlier) ?? date,
@@ -172,7 +177,7 @@ export function upsertRow(content: string, opts: UpsertOptions): string {
 		union(linksIn(earlier, rowFormat), linksIn(later, rowFormat)),
 	);
 
-	const fresh = buildRow(rowFormat, date, added, goal, successToken, failedToken, formatNotes(files));
+	const fresh = buildRow(format, { date, words: added, goal, notes: formatNotes(files) });
 
 	if (!log) {
 		const block = `${headerFormat}\n${makeSeparator(headerFormat)}\n${fresh}\n`;

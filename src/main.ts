@@ -1,14 +1,9 @@
 import { normalizePath, Notice, Plugin, TFile } from 'obsidian';
-import { DailyLettersSettings, DEFAULT_SETTINGS, DailyLettersSettingTab } from './settings';
+import { DailyLettersSettingTab } from './settings';
 import { isExcluded, upsertRow } from './log';
-import { countWords, DayData, dayFor, DayTracker, emptyDay } from './tracker';
-
-interface PersistedData {
-	settings: DailyLettersSettings;
-	day: Omit<DayData, 'logged'> & { logged?: number };   // logged added in 1.2
-	// Pre-1.1 shape, read once for migration
-	today?: { date: string; wordsToday?: number; editedFiles?: string[] };
-}
+import { dayFor } from './dates';
+import { DailyLettersSettings, loadState, PersistedData, SavedData } from './state';
+import { countWords, DayData, DayTracker } from './tracker';
 
 export default class DailyLettersPlugin extends Plugin {
 	settings!: DailyLettersSettings;
@@ -19,16 +14,13 @@ export default class DailyLettersPlugin extends Plugin {
 	private writeQueue: Promise<unknown> = Promise.resolve();
 
 	async onload() {
-		const saved = await this.loadData() as Partial<PersistedData> | null;
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved?.settings);
+		const saved = await this.loadData() as SavedData | null;
+		// Today depends on the saved day start, so it is worked out before settings are set
+		const state = loadState(saved, dayFor(new Date(), saved?.settings?.dayStartTime ?? ''));
+		this.settings = state.settings;
 		if (this.settings.trackingFile) this.settings.trackingFile = normalizePath(this.settings.trackingFile);
-		const legacy = saved?.today;
-		const day: Partial<DayData> & Pick<DayData, 'date' | 'words'> = saved?.day
-			?? (legacy && { date: legacy.date, words: legacy.wordsToday ?? 0, files: legacy.editedFiles })
-			?? emptyDay(this.todayStr());
-		// Older saves may lack files entirely. Before logged existed the row held the
-		// day's whole count, so treat it as logged rather than adding it again.
-		this.tracker = new DayTracker({ ...day, files: day.files ?? [], logged: day.logged ?? day.words });
+		// A day saved before today is rolled over (and its row rewritten) on layout-ready
+		this.tracker = new DayTracker(state.day);
 
 		this.statusBarItem = this.addStatusBarItem();
 		this.updateStatusBar();
@@ -96,7 +88,8 @@ export default class DailyLettersPlugin extends Plugin {
 	}
 
 	async saveSettings() {
-		await this.saveData({ settings: this.settings, day: this.tracker.day });
+		const data: PersistedData = { settings: this.settings, day: this.tracker.day };
+		await this.saveData(data);
 	}
 
 	private scheduleFlush() {
@@ -131,12 +124,11 @@ export default class DailyLettersPlugin extends Plugin {
 	private async writeRow(day: DayData) {
 		const path = this.settings.trackingFile;
 		if (!path) return;
-		const { headerFormat, rowFormat, dailyGoal, successToken, failedToken } = this.settings;
-		// Other devices add their own words to the same row, so only add what's new
+		// Other devices add their own words to the same row, so only add what's new.
+		// Snapshot the count: words typed while the write is in flight stay unlogged.
 		const words = day.words;
-		const update = (content: string) => upsertRow(content, {
-			headerFormat, rowFormat, successToken, failedToken,
-			date: day.date, added: words - day.logged, goal: dailyGoal, files: day.files,
+		const update = (content: string) => upsertRow(content, this.settings, {
+			date: day.date, added: words - day.logged, goal: this.settings.dailyGoal, files: day.files,
 		});
 
 		const existing = this.app.vault.getAbstractFileByPath(path);

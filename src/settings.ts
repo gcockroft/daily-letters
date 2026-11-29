@@ -1,29 +1,7 @@
 import { AbstractInputSuggest, App, normalizePath, Notice, PluginSettingTab, Setting, TFile } from 'obsidian';
 import type DailyLettersPlugin from './main';
-import { parseDayStart } from './tracker';
-import { buildRow, columnsMatch, invalidPatterns, makeSeparator } from './log';
-
-export interface DailyLettersSettings {
-	dailyGoal: number;
-	dayStartTime: string;   // HH:MM, 24-hour
-	trackingFile: string;
-	excludePatterns: string;
-	headerFormat: string;
-	rowFormat: string;
-	successToken: string;
-	failedToken: string;
-}
-
-export const DEFAULT_SETTINGS: DailyLettersSettings = {
-	dailyGoal: 500,
-	dayStartTime: '00:00',
-	trackingFile: '',
-	excludePatterns: '',
-	headerFormat: '| Date | Words | Goal | Met |',
-	rowFormat: '| {date} | {words} | {goal} | {status} |',
-	successToken: '🟢',
-	failedToken: '🔴',
-};
+import { isValidTime } from './dates';
+import { buildRow, formatError, invalidPatterns, makeSeparator } from './log';
 
 class FileSuggest extends AbstractInputSuggest<TFile> {
 	private onChosen: (path: string) => void;
@@ -77,7 +55,7 @@ export class DailyLettersSettingTab extends PluginSettingTab {
 
 		const updatePreview = () => {
 			const example = (date: string, words: number, files: string) =>
-				buildRow(rowDraft, date, words, settings.dailyGoal, settings.successToken, settings.failedToken, files);
+				buildRow({ ...settings, rowFormat: rowDraft }, { date, words, goal: settings.dailyGoal, notes: files });
 			previewCode.textContent = [
 				headerDraft,
 				makeSeparator(headerDraft),
@@ -116,7 +94,7 @@ export class DailyLettersSettingTab extends PluginSettingTab {
 				text
 					.setValue(settings.dayStartTime)
 					.onChange((value) => {
-						const valid = parseDayStart(value) !== 0 || value === '00:00';
+						const valid = isValidTime(value);
 						text.inputEl.toggleClass('daily-letters-invalid', !valid);
 						if (!valid) return;
 						settings.dayStartTime = value;
@@ -191,11 +169,7 @@ export class DailyLettersSettingTab extends PluginSettingTab {
 		const errorEl = containerEl.createEl('p', { cls: 'daily-letters-error' });
 
 		commitFormats = () => {
-			const error = !columnsMatch(headerDraft, rowDraft)
-				? 'Header and row format must have the same number of | columns.'
-				: !rowDraft.includes('{date}')
-					? 'Row format must include {date} so today\'s row can be found.'
-					: '';
+			const error = formatError(headerDraft, rowDraft);
 			errorEl.setText(error);
 			errorEl.toggleClass('mod-visible', error !== '');
 			if (error) return;

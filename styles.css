@@ -14,3 +14,7 @@
 .daily-letters-invalid {
 	border-color: var(--color-red);
 }
+
+.daily-letters-preview table {
+	margin: var(--size-4-2) 0 0;
+}

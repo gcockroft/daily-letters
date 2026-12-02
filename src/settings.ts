@@ -1,4 +1,4 @@
-import { AbstractInputSuggest, App, normalizePath, Notice, PluginSettingTab, Setting, SettingDefinitionItem, TFile } from 'obsidian';
+import { AbstractInputSuggest, App, Component, MarkdownRenderer, normalizePath, Notice, PluginSettingTab, Setting, SettingDefinitionItem, TFile } from 'obsidian';
 import type DailyLettersPlugin from './main';
 import { isValidTime } from './dates';
 import { buildRow, formatError, invalidPatterns, makeSeparator } from './log';
@@ -53,6 +53,9 @@ function errorLine(setting: Setting): (message: string) => void {
 export class DailyLettersSettingTab extends PluginSettingTab {
 	plugin: DailyLettersPlugin;
 
+	// Owns whatever the rendered preview table needs (e.g. link handlers)
+	private previewComponent: Component | null = null;
+
 	constructor(app: App, plugin: DailyLettersPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
@@ -77,6 +80,17 @@ export class DailyLettersSettingTab extends PluginSettingTab {
 		}
 	}
 
+	hide(): void {
+		super.hide();
+		this.resetPreviewComponent(null);
+	}
+
+	private resetPreviewComponent(next: Component | null) {
+		this.previewComponent?.unload();
+		this.previewComponent = next;
+		next?.load();
+	}
+
 	/**
 	 * The rows, built fresh on each render. Rows that affect each other (the
 	 * preview and the two format fields) share state through this closure.
@@ -90,18 +104,36 @@ export class DailyLettersSettingTab extends PluginSettingTab {
 		let headerDraft = settings.headerFormat;
 		let rowDraft = settings.rowFormat;
 		let previewEl: HTMLElement | undefined;
+		let previewRun = 0;
 		let showFormatError: ((message: string) => void) | undefined;
 
+		// Renders the example table as Obsidian would show it in a note
 		const updatePreview = () => {
-			if (!previewEl) return;
+			const target = previewEl;
+			if (!target) return;
 			const example = (date: string, words: number, notes: string) =>
 				buildRow({ ...settings, rowFormat: rowDraft }, { date, words, goal: settings.dailyGoal, notes });
-			previewEl.textContent = [
+			const markdown = [
 				headerDraft,
 				makeSeparator(headerDraft),
 				example('2026-08-01', settings.dailyGoal + 23, '[[note1]], [[note2]]'),
 				example('2026-08-02', Math.floor(settings.dailyGoal / 2), '[[note3]]'),
 			].join('\n');
+
+			// Rendering is async: render off-screen and only show the latest result,
+			// so fast typing can't leave two tables or an older one on screen
+			const run = ++previewRun;
+			const component = new Component();
+			const rendered = createDiv();
+			void MarkdownRenderer.render(this.app, markdown, rendered, '', component).then(() => {
+				// Also drop it if the tab was closed while rendering
+				if (run !== previewRun || !target.isConnected) {
+					component.unload();
+					return;
+				}
+				this.resetPreviewComponent(component);
+				target.replaceChildren(...Array.from(rendered.childNodes));
+			});
 		};
 
 		const commitFormats = () => {
@@ -199,9 +231,9 @@ export class DailyLettersSettingTab extends PluginSettingTab {
 
 		const preview: Row = {
 			name: 'Preview',
-			desc: 'How your log table will look:',
+			desc: '',
 			render: (setting) => {
-				previewEl = setting.descEl.createEl('pre', { cls: 'daily-letters-preview' }).createEl('code');
+				previewEl = setting.descEl.createDiv({ cls: 'daily-letters-preview markdown-rendered' });
 				updatePreview();
 			},
 		};

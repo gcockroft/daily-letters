@@ -6,6 +6,7 @@ An Obsidian plugin for building a daily writing habit. Set a word goal, watch th
 
 - **Status bar countdown** — shows words remaining for the day; turns green when your goal is met
 - **Automatic daily logging** — writes (and live-updates) a row in your chosen log file as you type, so the log is always current
+- **Linked notes** — add the `{files}` token and each day's row links every note you wrote in, so your log doubles as an index of where your words went
 - **Configurable table format** — customise the header, row template, and success/fail tokens to fit your vault's style
 - **Works across all files** — counts words from any markdown file you edit in the vault
 
@@ -42,6 +43,22 @@ The plugin writes a plain markdown table to whatever file you specify. Example w
 | 2026-08-01 | 523   | 500  | 🟢  |
 | 2026-08-02 | 210   | 500  | 🔴  |
 ```
+
+#### Linking the notes you wrote in
+
+Add a Notes column with the `{files}` token and each row lists, as wiki-links, every note that gained words that day — so you can jump straight from your log to what you wrote:
+
+- **Header format:** `| Date | Words | Goal | Met | Notes |`
+- **Row format:** `| {date} | {words} | {goal} | {status} | {files} |`
+
+```
+| Date       | Words | Goal | Met | Notes                                       |
+| ---------- | ----- | ---- | --- | ------------------------------------------- |
+| 2026-08-01 | 523   | 500  | 🟢  | [[Novel/Chapter 3]], [[Journal/2026-08-01]] |
+| 2026-08-02 | 210   | 500  | 🔴  | [[Blog/Draft - Writing habits]]             |
+```
+
+Notes are listed in the order you first wrote in them. Only notes you added words to are listed, so opening or skimming a note doesn't add it. If you write on more than one device, the row lists the notes from all of them.
 
 The file is created automatically if it doesn't exist. You can open it, rename it, move it — just update the path in settings.
 

@@ -2,6 +2,8 @@
 
 An Obsidian plugin for building a daily writing habit. Set a word goal, watch the countdown in the status bar, and let every day log itself automatically.
 
+I've had trouble getting a daily writing going—until I made this plugin. Hopefully it can help you too! Get typing. I wish you blue skies and great ideas.
+
 ## Features
 
 - **Status bar countdown** — shows words remaining for the day; turns green when your goal is met

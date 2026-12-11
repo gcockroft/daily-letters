@@ -151,6 +151,8 @@ export interface LogEntry {
  * with the same column count; if there is none, a new table is appended. Other
  * tables with the same header are copies of the log (e.g. two devices created
  * it before syncing) and are merged into it, adding up rows with the same date.
+ * Two rows for one date in the log itself (sync kept both devices' lines) are
+ * added up the same way.
  *
  * An existing row keeps its goal, so with several devices the first goal
  * logged for a day wins. Its files gain any new paths.
@@ -188,14 +190,16 @@ export function upsertRow(content: string, format: LogFormat, entry: LogEntry): 
 	const body = (t: Table) => lines.slice(t.header + 2, t.end);
 	const copies = tables.filter((t) => t !== log && headerOf(t).join('|') === headerOf(log).join('|'));
 
-	const rows = body(log);
+	// The log's own rows go through upsert too: sync can leave two rows for one
+	// day in the same table, and those are added up like rows from a copy.
+	const rows: string[] = [];
 	const upsert = (row: string) => {
 		const d = dateOf(row);
-		const i = d === undefined ? -1 : rows.findIndex((r) => dateOf(r) === d);
+		const i = !d ? -1 : rows.findIndex((r) => dateOf(r) === d);
 		if (i === -1) rows.push(row);
 		else rows[i] = combine(rows[i]!, row);
 	};
-	copies.flatMap(body).forEach((row) => upsert(row));
+	[log, ...copies].flatMap(body).forEach((row) => upsert(row));
 	upsert(fresh);
 
 	// Rewrite bottom-up so earlier indexes stay valid

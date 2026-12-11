@@ -333,6 +333,13 @@ describe('upsertRow with several devices', () => {
 		const out = upsert(content, opts('2026-08-01', 0));
 		expect(out).toBe(header + '| 2026-08-01 | 160 | 1000 | 🔴 |\n');
 	});
+	it('merges duplicate rows for one day that sync left in the same table', () => {
+		// Each device wrote the day's row before seeing the other's; sync kept both lines
+		const content = header + '| 2026-07-31 | 700 | 500 | 🟢 |\n| 2026-08-01 | 120 | 1000 | 🔴 |\n'
+			+ '| 2026-07-31 | 5 | 500 | 🔴 |\n| 2026-08-01 | 40 | 500 | 🔴 |\n';
+		const out = upsert(content, opts('2026-08-01', 3));
+		expect(out).toBe(header + '| 2026-07-31 | 705 | 500 | 🟢 |\n| 2026-08-01 | 163 | 1000 | 🔴 |\n');
+	});
 	it('keeps days that only the duplicate table has', () => {
 		const content = header + '| 2026-07-30 | 10 | 500 | 🔴 |\n\n' + header + '| 2026-07-31 | 20 | 500 | 🔴 |\n';
 		const out = upsert(content, opts('2026-08-01', 30));

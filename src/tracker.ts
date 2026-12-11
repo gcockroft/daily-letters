@@ -19,6 +19,13 @@ export function countWords(text: string): number {
 	return trimmed.split(/\s+/).length;
 }
 
+/**
+ * The most words one edit can credit. Typing adds a few words per edit, so a
+ * bigger jump is a paste, an undo, a sync or a script rewriting the note — not
+ * new writing — and crediting it could count a whole note again.
+ */
+export const MAX_EDIT_WORDS = 100;
+
 export class DayTracker {
 	day: DayData;
 
@@ -45,13 +52,17 @@ export class DayTracker {
 		return finished;
 	}
 
-	/** Record an edit and return the words credited (never negative). */
+	/**
+	 * Record an edit and return the words credited (never negative). An edit
+	 * adding more than MAX_EDIT_WORDS credits nothing; it just moves the baseline.
+	 */
 	onEdit(path: string, words: number): number {
 		const previous = this.baselines.get(path);
 		this.baselines.set(path, words);
 		if (previous === undefined || words <= previous) return 0;
 
 		const added = words - previous;
+		if (added > MAX_EDIT_WORDS) return 0;
 		this.day.words += added;
 		if (!this.day.files.includes(path)) this.day.files.push(path);
 		return added;

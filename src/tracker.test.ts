@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countWords, DayTracker, emptyDay } from './tracker';
+import { countWords, DayTracker, emptyDay, MAX_EDIT_WORDS } from './tracker';
 
 describe('countWords', () => {
 	it('counts words in normal prose', () => {
@@ -48,6 +48,26 @@ describe('DayTracker', () => {
 		expect(t.onEdit('a.md', 90)).toBe(0);
 		expect(t.onEdit('a.md', 92)).toBe(2);
 		expect(t.day.words).toBe(2);
+	});
+	it(`credits a single edit of up to ${MAX_EDIT_WORDS} words`, () => {
+		const t = fresh();
+		t.onEdit('a.md', 10);
+		expect(t.onEdit('a.md', 10 + MAX_EDIT_WORDS)).toBe(MAX_EDIT_WORDS);
+	});
+	it(`credits nothing for a single edit of more than ${MAX_EDIT_WORDS} words but re-baselines`, () => {
+		const t = fresh();
+		t.onEdit('a.md', 10);
+		expect(t.onEdit('a.md', 11 + MAX_EDIT_WORDS)).toBe(0);
+		expect(t.day.words).toBe(0);
+		expect(t.day.files).toEqual([]);
+		expect(t.onEdit('a.md', 13 + MAX_EDIT_WORDS)).toBe(2);
+	});
+	it('does not re-credit a whole note when its count drops and comes back', () => {
+		const t = fresh();
+		t.onEdit('a.md', 20000);
+		t.onEdit('a.md', 0);       // select-all cut, or sync/cleanup briefly emptying it
+		expect(t.onEdit('a.md', 20000)).toBe(0);
+		expect(t.day.words).toBe(0);
 	});
 	it('re-baselines after forget so stale counts are not credited', () => {
 		const t = fresh();

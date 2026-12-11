@@ -12,7 +12,7 @@ An Obsidian plugin for building a daily writing habit. Set a word goal, watch th
 
 ## How it works
 
-The plugin counts words you add in any markdown editor. Deleting words never subtracts, so the count is the total you typed that day: retyping a deleted sentence, or cutting and pasting text, counts again. When you open a file, its first edit sets a baseline and earns nothing, so text already in the file (or synced in from another device while it was closed) is never credited.
+The plugin counts words you add in any markdown editor. Deleting words never subtracts, so the count is the total you typed that day: retyping a deleted sentence counts again. A single edit that adds more than 100 words — a big paste, an undo, a sync or a script rewriting the note — isn't counted, since that isn't new writing and could otherwise credit a whole note again. When you open a file, its first edit sets a baseline and earns nothing, so text already in the file (or synced in from another device while it was closed) is never credited.
 
 The counter resets at midnight, and the finished day's row is written to the log. Progress is written to your log file a couple of seconds after you stop typing — no manual action needed. Edits to the log file itself and to excluded files are not counted.
 

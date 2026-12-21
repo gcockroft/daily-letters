@@ -2,12 +2,18 @@ import { normalizePath, Notice, Plugin, TFile } from 'obsidian';
 import { DailyLettersSettingTab } from './settings';
 import { isExcluded, upsertRow } from './log';
 import { dayFor } from './dates';
-import { DailyLettersSettings, loadState, PersistedData, SavedData } from './state';
+import { newDeviceId } from './ledger';
+import { DailyLettersSettings, LocalDay, loadState, PersistedData, SavedData } from './state';
 import { countWords, DayData, DayTracker } from './tracker';
+
+// Local storage is per device and never synced, unlike data.json
+const DEVICE_KEY = 'daily-letters-device';
+const DAY_KEY = 'daily-letters-day';
 
 export default class DailyLettersPlugin extends Plugin {
 	settings!: DailyLettersSettings;
 	tracker!: DayTracker;
+	deviceId!: string;
 	statusBarItem!: HTMLElement;
 
 	private flushTimer: number | null = null;
@@ -15,12 +21,16 @@ export default class DailyLettersPlugin extends Plugin {
 
 	async onload() {
 		const saved = await this.loadData() as SavedData | null;
+		const local = this.app.loadLocalStorage(DAY_KEY) as LocalDay | null;
 		// Today depends on the saved day start, so it is worked out before settings are set
-		const state = loadState(saved, dayFor(new Date(), saved?.settings?.dayStartTime ?? ''));
+		const state = loadState(saved, local, dayFor(new Date(), saved?.settings?.dayStartTime ?? ''));
 		this.settings = state.settings;
 		if (this.settings.trackingFile) this.settings.trackingFile = normalizePath(this.settings.trackingFile);
 		// A day saved before today is rolled over (and its row rewritten) on layout-ready
 		this.tracker = new DayTracker(state.day);
+		this.saveDay();   // a day migrated from data.json must not depend on it any more
+		this.deviceId = (this.app.loadLocalStorage(DEVICE_KEY) as string | null) ?? newDeviceId();
+		this.app.saveLocalStorage(DEVICE_KEY, this.deviceId);
 
 		this.statusBarItem = this.addStatusBarItem();
 		this.updateStatusBar();
@@ -88,8 +98,12 @@ export default class DailyLettersPlugin extends Plugin {
 	}
 
 	async saveSettings() {
-		const data: PersistedData = { settings: this.settings, day: this.tracker.day };
+		const data: PersistedData = { settings: this.settings };
 		await this.saveData(data);
+	}
+
+	private saveDay() {
+		this.app.saveLocalStorage(DAY_KEY, this.tracker.day);
 	}
 
 	private scheduleFlush() {
@@ -101,7 +115,7 @@ export default class DailyLettersPlugin extends Plugin {
 	}
 
 	/**
-	 * Add `day`'s unlogged words to its row in the log, then save state. Writes
+	 * Write this device's count for `day` to the log, then save the day. Writes
 	 * are queued so two flushes never read-modify-write the log at the same time.
 	 * Resolves false (after showing a notice) if the write failed.
 	 */
@@ -110,7 +124,7 @@ export default class DailyLettersPlugin extends Plugin {
 			try {
 				await this.writeRow(day);
 			} finally {
-				await this.saveSettings();
+				this.saveDay();
 			}
 		});
 		this.writeQueue = run.catch(() => undefined);
@@ -124,11 +138,10 @@ export default class DailyLettersPlugin extends Plugin {
 	private async writeRow(day: DayData) {
 		const path = this.settings.trackingFile;
 		if (!path) return;
-		// Other devices add their own words to the same row, so only add what's new.
-		// Snapshot the count: words typed while the write is in flight stay unlogged.
-		const words = day.words;
+		// This device's own total goes on its line; the row adds up every device's line
 		const update = (content: string) => upsertRow(content, this.settings, {
-			date: day.date, added: words - day.logged, goal: this.settings.dailyGoal, files: day.files,
+			date: day.date, device: this.deviceId, words: day.words - day.alreadyLogged,
+			goal: this.settings.dailyGoal, files: day.files,
 		});
 
 		const existing = this.app.vault.getAbstractFileByPath(path);
@@ -141,6 +154,5 @@ export default class DailyLettersPlugin extends Plugin {
 			}
 			await this.app.vault.create(path, update(''));
 		}
-		day.logged = words;
 	}
 }

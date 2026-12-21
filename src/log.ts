@@ -1,5 +1,7 @@
 // Pure functions — no Obsidian imports. Testable in isolation.
 
+import { dayTotal, extractLedger, formatLedger, LEGACY_DEVICE, pruneLedger, setCount } from './ledger';
+
 /** The settings that decide what the log table looks like. */
 export interface LogFormat {
 	headerFormat: string;
@@ -137,30 +139,34 @@ const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
 
 export interface LogEntry {
 	date: string;
-	added: number;      // words to add to the day's row
+	device: string;     // this device's id in the ledger
+	words: number;      // this device's own total for the day
 	goal: number;
 	files?: string[];   // paths to add to the row's {files}
 }
 
 /**
- * Returns `content` with `added` words added to the row for `date`, creating
- * the row (and the log table) if needed. Each device adds only the words it
- * hasn't logged yet, so the row holds the sum across devices.
+ * Returns `content` with this device's count for `date` recorded and the day's
+ * row rewritten, creating the row (and the log table) if needed.
+ *
+ * Each device's count goes on its own line in a comment at the end of the file
+ * (see ledger.ts), and the row for every day in that comment is rendered as
+ * the sum of its lines. Rows are never added together, so copies of the log
+ * or of a row that sync leaves behind can't inflate the count: duplicate rows
+ * for a day collapse into one. A day logged before device lines existed keeps
+ * its total as a `legacy` line, so devices add on top of it.
  *
  * The log table is the one whose header matches `headerFormat`, else the first
  * with the same column count; if there is none, a new table is appended. Other
- * tables with the same header are copies of the log (e.g. two devices created
- * it before syncing) and are merged into it, adding up rows with the same date.
- * Two rows for one date in the log itself (sync kept both devices' lines) are
- * added up the same way.
+ * tables with the same header are copies of the log and are merged into it.
  *
  * An existing row keeps its goal, so with several devices the first goal
  * logged for a day wins. Its files gain any new paths.
  */
 export function upsertRow(content: string, format: LogFormat, entry: LogEntry): string {
 	const { headerFormat, rowFormat } = format;
-	const { date, added, goal, files = [] } = entry;
-	const lines = content.split('\n');
+	const { date, device, words, goal, files = [] } = entry;
+	const { ledger, rest: lines } = extractLedger(content.split('\n'));
 	const headerCells = splitCells(headerFormat);
 	const headerOf = (t: Table) => splitCells(lines[t.header] ?? '');
 	const tables = findTables(lines);
@@ -169,50 +175,70 @@ export function upsertRow(content: string, format: LogFormat, entry: LogEntry): 
 
 	const dateCol = splitCells(rowFormat).findIndex((c) => c.includes('{date}'));
 	const dateOf = (line: string) => (dateCol === -1 ? undefined : splitCells(line)[dateCol]);
-	const render = (d: string, words: number, g: number, links: string[]) =>
-		buildRow(format, { date: d, words, goal: g, notes: links.join(', ') });
-	// `later`'s words are added to `earlier`; `earlier`'s goal wins
-	const combine = (earlier: string, later: string) => render(
-		dateOf(earlier) ?? date,
-		(numberIn(earlier, rowFormat, 'words') ?? 0) + (numberIn(later, rowFormat, 'words') ?? 0),
-		numberIn(earlier, rowFormat, 'goal') ?? numberIn(later, rowFormat, 'goal') ?? goal,
-		union(linksIn(earlier, rowFormat), linksIn(later, rowFormat)),
-	);
+	const render = (d: string, w: number, g: number, links: string[]) =>
+		buildRow(format, { date: d, words: w, goal: g, notes: links.join(', ') });
+	const wordsOf = (row: string) => numberIn(row, rowFormat, 'words') ?? 0;
+	const goalOf = (row: string) => numberIn(row, rowFormat, 'goal');
 
-	const fresh = buildRow(format, { date, words: added, goal, notes: formatNotes(files) });
-
-	if (!log) {
-		const block = `${headerFormat}\n${makeSeparator(headerFormat)}\n${fresh}\n`;
-		if (!content.trim()) return block;
-		return (content.endsWith('\n') ? content : content + '\n') + '\n' + block;
-	}
-
+	// Rows from the log and its copies, one per date. Duplicates are copies of
+	// the same row, so they collapse to the larger count instead of adding up.
 	const body = (t: Table) => lines.slice(t.header + 2, t.end);
-	const copies = tables.filter((t) => t !== log && headerOf(t).join('|') === headerOf(log).join('|'));
-
-	// The log's own rows go through upsert too: sync can leave two rows for one
-	// day in the same table, and those are added up like rows from a copy.
+	const copies = log ? tables.filter((t) => t !== log && headerOf(t).join('|') === headerOf(log).join('|')) : [];
 	const rows: string[] = [];
-	const upsert = (row: string) => {
+	const indexOf = (d: string) => rows.findIndex((r) => dateOf(r) === d);
+	for (const row of (log ? [log, ...copies] : []).flatMap(body)) {
 		const d = dateOf(row);
-		const i = !d ? -1 : rows.findIndex((r) => dateOf(r) === d);
-		if (i === -1) rows.push(row);
-		else rows[i] = combine(rows[i]!, row);
-	};
-	[log, ...copies].flatMap(body).forEach((row) => upsert(row));
-	upsert(fresh);
-
-	// Rewrite bottom-up so earlier indexes stay valid
-	for (const t of [log, ...copies].sort((a, b) => b.header - a.header)) {
-		if (t === log) {
-			lines.splice(t.header + 2, t.end - t.header - 2, ...rows);
+		const i = d ? indexOf(d) : -1;
+		if (i === -1) {
+			rows.push(row);
 			continue;
 		}
-		let start = t.header;
-		let end = t.end;
-		if (start > 0 && lines[start - 1]?.trim() === '') start--;
-		else if (lines[end]?.trim() === '' && end < lines.length - 1) end++;
-		lines.splice(start, end - start);
+		const earlier = rows[i]!;
+		rows[i] = render(d!, Math.max(wordsOf(earlier), wordsOf(row)),
+			goalOf(earlier) ?? goalOf(row) ?? goal, union(linksIn(earlier, rowFormat), linksIn(row, rowFormat)));
 	}
-	return lines.join('\n');
+
+	// Record this device's count, keeping a day's pre-ledger total as its own line
+	const existing = rows[indexOf(date)];
+	if (!ledger.has(date) && existing && wordsOf(existing) > 0) setCount(ledger, date, LEGACY_DEVICE, wordsOf(existing));
+	if (words > 0) setCount(ledger, date, device, words);
+	pruneLedger(ledger, date);
+
+	// Render every day the ledger holds from its lines
+	const newLinks = formatNotes(files).match(/\[\[[^\]]*\]\]/g) ?? [];
+	const days = [...ledger.keys()].sort();
+	if (!days.includes(date) && indexOf(date) === -1) days.push(date);
+	for (const d of days) {
+		const i = indexOf(d);
+		const links = d === date ? newLinks : [];
+		// A day pruned on arrival (a very late save) still gets a row with this device's count
+		const total = ledger.has(d) ? dayTotal(ledger, d) : words;
+		if (i === -1) rows.push(render(d, total, goal, links));
+		else rows[i] = render(d, total, goalOf(rows[i]!) ?? goal, union(linksIn(rows[i]!, rowFormat), links));
+	}
+
+	let out: string[];
+	if (!log) {
+		const block = [headerFormat, makeSeparator(headerFormat), ...rows];
+		const text = lines.join('\n');
+		out = text.trim() ? [...(text.endsWith('\n') ? lines.slice(0, -1) : lines), '', ...block, ''] : [...block, ''];
+	} else {
+		// Rewrite bottom-up so earlier indexes stay valid
+		for (const t of [log, ...copies].sort((a, b) => b.header - a.header)) {
+			if (t === log) {
+				lines.splice(t.header + 2, t.end - t.header - 2, ...rows);
+				continue;
+			}
+			let start = t.header;
+			let end = t.end;
+			if (start > 0 && lines[start - 1]?.trim() === '') start--;
+			else if (lines[end]?.trim() === '' && end < lines.length - 1) end++;
+			lines.splice(start, end - start);
+		}
+		out = lines;
+	}
+
+	const block = formatLedger(ledger);
+	if (!block) return out.join('\n');
+	return out.join('\n').replace(/\s+$/, '') + '\n\n' + block + '\n';
 }

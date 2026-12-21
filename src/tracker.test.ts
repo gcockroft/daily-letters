@@ -20,11 +20,11 @@ describe('DayTracker', () => {
 	const fresh = () => new DayTracker(emptyDay('2026-10-22'));
 
 	it('starts from the given day', () => {
-		const t = new DayTracker({ date: '2026-10-22', words: 40, files: ['a.md'], logged: 30 });
-		expect(t.day).toEqual({ date: '2026-10-22', words: 40, files: ['a.md'], logged: 30 });
+		const t = new DayTracker({ date: '2026-10-22', words: 40, files: ['a.md'], alreadyLogged: 30 });
+		expect(t.day).toEqual({ date: '2026-10-22', words: 40, files: ['a.md'], alreadyLogged: 30 });
 	});
 	it('does not share the files array with the saved day', () => {
-		const saved = { date: '2026-10-22', words: 0, files: [], logged: 0 };
+		const saved = { date: '2026-10-22', words: 0, files: [], alreadyLogged: 0 };
 		const t = new DayTracker(saved);
 		t.onEdit('a.md', 1);
 		t.onEdit('a.md', 2);
@@ -116,15 +116,15 @@ describe('DayTracker', () => {
 		t.onEdit('a.md', 1);
 		t.onEdit('a.md', 5);
 		const old = t.rollover('2026-10-23');
-		expect(old).toEqual({ date: '2026-10-22', words: 4, files: ['a.md'], logged: 0 });
-		expect(t.day).toEqual({ date: '2026-10-23', words: 0, files: [], logged: 0 });
+		expect(old).toEqual({ date: '2026-10-22', words: 4, files: ['a.md'], alreadyLogged: 0 });
+		expect(t.day).toEqual({ date: '2026-10-23', words: 0, files: [], alreadyLogged: 0 });
 	});
 	it('never rolls back to an earlier date', () => {
 		const t = fresh(); // 2026-10-22
 		t.onEdit('a.md', 1);
 		t.onEdit('a.md', 3);
 		expect(t.rollover('2026-10-21')).toBeNull();
-		expect(t.day).toEqual({ date: '2026-10-22', words: 2, files: ['a.md'], logged: 0 });
+		expect(t.day).toEqual({ date: '2026-10-22', words: 2, files: ['a.md'], alreadyLogged: 0 });
 	});
 	it('moves to an earlier date more than a day back (clock was wrong)', () => {
 		const t = new DayTracker(emptyDay('2036-01-01'));

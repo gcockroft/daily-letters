@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dayFor, isValidTime, parseDayStart, previousDate } from './dates';
+import { dayFor, daysBetween, isValidTime, parseDayStart, previousDate } from './dates';
 
 describe('isValidTime', () => {
 	it('accepts 24-hour HH:MM times', () => {
@@ -66,5 +66,17 @@ describe('dayFor', () => {
 	});
 	it('falls back to midnight for an invalid start', () => {
 		expect(dayFor(new Date(2026, 10, 25, 0, 10), 'junk')).toBe('2026-11-25');
+	});
+});
+
+describe('daysBetween', () => {
+	it('counts whole days, across months and years', () => {
+		expect(daysBetween('2026-08-01', '2026-08-01')).toBe(0);
+		expect(daysBetween('2026-07-07', '2026-08-01')).toBe(25);
+		expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1);
+		expect(daysBetween('2026-08-02', '2026-08-01')).toBe(-1);
+	});
+	it('is not thrown off by a DST change', () => {
+		expect(daysBetween('2026-03-07', '2026-03-09')).toBe(2);
 	});
 });

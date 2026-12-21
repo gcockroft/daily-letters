@@ -34,3 +34,12 @@ function formatDate(d: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+/** Whole days from `from` to `to` (negative if `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
+	const utc = (date: string) => {
+		const [y, m, d] = date.split('-').map(Number);
+		return Date.UTC(y!, m! - 1, d);
+	};
+	return Math.round((utc(to) - utc(from)) / 86_400_000);
+}

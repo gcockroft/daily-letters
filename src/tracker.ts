@@ -6,11 +6,13 @@ export interface DayData {
 	date: string;       // YYYY-MM-DD
 	words: number;
 	files: string[];    // paths that gained words today, in first-edit order
-	logged: number;     // how many of `words` have been added to the log row
+	// Words already in the log row from before device lines existed (only on the
+	// day this device upgraded); they are left out of this device's line.
+	alreadyLogged: number;
 }
 
 export function emptyDay(date: string): DayData {
-	return { date, words: 0, files: [], logged: 0 };
+	return { date, words: 0, files: [], alreadyLogged: 0 };
 }
 
 export function countWords(text: string): number {
